@@ -369,6 +369,55 @@ test("task --resume-last resumes the latest persisted task thread", () => {
   assert.equal(result.stdout, "Resumed the prior run.\nFollow-up prompt accepted.\n");
 });
 
+test("task --resume-last falls back to app-server thread/list for vscode-sourced companion threads", () => {
+  const repo = makeTempDir();
+  const binDir = makeTempDir();
+  const statePath = path.join(binDir, "fake-codex-state.json");
+  installFakeCodex(binDir, "vscode-source");
+  initGitRepo(repo);
+  fs.writeFileSync(path.join(repo, "README.md"), "hello\n");
+  run("git", ["add", "README.md"], { cwd: repo });
+  run("git", ["commit", "-m", "init"], { cwd: repo });
+
+  const env = buildEnv(binDir);
+  const firstRun = run("node", [SCRIPT, "task", "--json", "initial task"], {
+    cwd: repo,
+    env
+  });
+  assert.equal(firstRun.status, 0, firstRun.stderr);
+  const { threadId } = JSON.parse(firstRun.stdout);
+
+  // Add a newer non-companion Codex Desktop thread in the same repo to verify prefix filtering.
+  const fakeStateBefore = JSON.parse(fs.readFileSync(statePath, "utf8"));
+  fakeStateBefore.threads.unshift({
+    id: "thr_desktop_chat",
+    cwd: fs.realpathSync(repo),
+    name: "Regular Codex Desktop chat",
+    preview: "Regular Codex Desktop chat",
+    ephemeral: false,
+    source: "vscode",
+    createdAt: Math.floor(Date.now() / 1000) + 10,
+    updatedAt: Math.floor(Date.now() / 1000) + 10,
+    turns: []
+  });
+  fs.writeFileSync(statePath, JSON.stringify(fakeStateBefore, null, 2));
+
+  // Wipe local tracked job state so --resume-last must fall back to findLatestTaskThread().
+  fs.rmSync(resolveStateDir(repo), { recursive: true, force: true });
+
+  const result = run("node", [SCRIPT, "task", "--resume-last", "follow up"], {
+    cwd: repo,
+    env
+  });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, "Resumed the prior run.\nFollow-up prompt accepted.\n");
+
+  const fakeStateAfter = JSON.parse(fs.readFileSync(statePath, "utf8"));
+  assert.deepEqual(fakeStateAfter.lastThreadListParams?.sourceKinds, ["appServer", "vscode"]);
+  assert.equal(fakeStateAfter.lastTurnStart?.threadId, threadId);
+});
+
 test("task-resume-candidate returns the latest rescue thread from the current session", () => {
   const workspace = makeTempDir();
   const stateDir = resolveStateDir(workspace);

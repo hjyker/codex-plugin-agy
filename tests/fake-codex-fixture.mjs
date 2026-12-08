@@ -55,7 +55,7 @@ function buildThread(thread, options = {}) {
     path: null,
     cwd: thread.cwd,
     cliVersion: "fake-codex",
-    source: "appServer",
+    source: thread.source || (BEHAVIOR === "vscode-source" ? "vscode" : "appServer"),
     agentNickname: null,
     agentRole: null,
     gitInfo: null,
@@ -322,9 +322,16 @@ rl.on("line", (line) => {
       }
 
       case "thread/list": {
+        state.lastThreadListParams = message.params || null;
+        saveState(state);
         let threads = state.threads.slice();
         if (message.params.cwd) {
           threads = threads.filter((thread) => thread.cwd === message.params.cwd);
+        }
+        if (Array.isArray(message.params.sourceKinds) && message.params.sourceKinds.length > 0) {
+          threads = threads.filter((thread) =>
+            message.params.sourceKinds.includes(thread.source || (BEHAVIOR === "vscode-source" ? "vscode" : "appServer"))
+          );
         }
         if (message.params.searchTerm) {
           threads = threads.filter((thread) => (thread.name || "").includes(message.params.searchTerm));

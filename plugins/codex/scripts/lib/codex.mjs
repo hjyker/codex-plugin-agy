@@ -1636,7 +1636,7 @@ export async function findLatestTaskThread(cwd) {
       cwd,
       limit: 20,
       sortKey: "updated_at",
-      sourceKinds: ["appServer"],
+      sourceKinds: ["appServer", "vscode"],
       searchTerm: TASK_THREAD_PREFIX
     });
 
